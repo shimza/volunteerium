@@ -309,10 +309,10 @@ TRACKER = ["Warm intro path", "Owner", "Status", "Last contact", "Next step", "N
 SHZ = "Directory: Shizune deal data (Dec 2026)"
 REGIONS = {
     "North America": {"United States", "USA", "Canada", "Mexico"},
-    "Latin America": {"Brazil", "Argentina", "Chile", "Colombia", "Peru", "Ecuador", "Uruguay", "Costa Rica"},
-    "Middle East": {"United Arab Emirates", "UAE", "Saudi Arabia", "Qatar", "Bahrain", "Kuwait", "Israel", "Turkey", "Jordan", "Lebanon", "Oman"},
-    "Africa": {"Nigeria", "Kenya", "South Africa", "Egypt", "Rwanda", "Ghana", "Ethiopia", "Cameroon", "Morocco", "Tunisia"},
-    "Asia": {"India", "China", "Singapore", "Japan", "South Korea", "Hong Kong", "Indonesia", "Malaysia", "Vietnam", "Thailand", "Philippines", "Taiwan", "Pakistan", "Bangladesh"},
+    "Latin America": {"Bahamas", "Puerto Rico", "Panama", "Bermuda", "Cayman Islands", "Brazil", "Argentina", "Chile", "Colombia", "Peru", "Ecuador", "Uruguay", "Costa Rica"},
+    "Middle East": {"Iran", "Palestinian Territory", "UAE", "Saudi Arabia", "Qatar", "Bahrain", "Kuwait", "Israel", "Turkey", "Jordan", "Lebanon", "Oman"},
+    "Africa": {"Mauritius", "Senegal", "Nigeria", "Kenya", "South Africa", "Egypt", "Rwanda", "Ghana", "Ethiopia", "Cameroon", "Morocco", "Tunisia"},
+    "Asia": {"India", "China", "Singapore", "Japan", "South Korea", "Hong Kong", "Indonesia", "Malaysia", "Vietnam", "Thailand", "Philippines", "Taiwan", "Pakistan", "Bangladesh", "Sri Lanka", "Myanmar", "Kazakhstan", "Uzbekistan", "Turkmenistan", "North Korea", "Nepal", "Cambodia"},
     "Oceania": {"Australia", "New Zealand"},
 }
 # Shizune spellings of investors already in the curated rows.
