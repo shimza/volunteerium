@@ -5,6 +5,7 @@ Only public, organisation-level information is recorded. No personal emails or
 phone numbers: approach routes point to websites, pitch forms or warm intros.
 """
 import csv
+import re
 import os
 
 from openpyxl import Workbook
@@ -189,13 +190,190 @@ ROWS = [
     ("Wefunder", "Equity crowdfunding platform", "San Francisco", "USA", "North America", "Pre-seed to Series A", "Community round up to $5M", "Community rounds; strong fit for learner-owned communities", 3, "", "https://wefunder.com", "", K, ""),
 ]
 
+D = "Directory listing (Dec 2026) - unverified"
+S_FOL = "https://familyofficelist.com/lists/family-offices-investing-in-education/"
+S_ELL1 = "https://www.ellty.com/blog/edtech-investors"
+S_ELL2 = "https://www.ellty.com/blog/higher-education-investors"
+S_ELL3 = "https://www.ellty.com/blog/elearning-investors"
+S_PK = "https://pitchkit.net/investors/sector/edtech"
+S_SUB = "https://newcurrent.substack.com/p/the-seed-100-barely-covers-edtech"
+
+# Added from the directory pages fetched in Dec 2026. Family offices whose
+# "education" tag only meant educating the family (wealth managers) are left out.
+DIRECTORY_ROWS = [
+    # familyofficelist.com - family offices with an education investment focus
+    ("Tethys SAS (Bettencourt-Meyers family)", "Single family office", "Neuilly-sur-Seine", "France", "Europe", "Varies", "", "Healthcare, digital health, education technology, software", 3, "", "", "Listed as investing in education technology", D, S_FOL),
+    ("Burman Family Holdings (Dabur Group)", "Single family office", "New Delhi", "India", "Asia", "Early stage", "", "Early-stage companies incl. education, healthcare, media", 3, "", "", "Listed as investing in early-stage education", D, S_FOL),
+    ("Catamaran Ventures (Murthy family)", "Single family office", "Bengaluru", "India", "Asia", "Growth VC, PE", "", "Consumer, fintech, enterprise apps, education", 3, "", "", "Education listed as an area of interest", D, S_FOL),
+    ("Claypond Capital (Manipal Group)", "Single family office", "Bengaluru", "India", "Asia", "VC, PE", "", "AI, healthtech, fintech, education", 4, "", "", "Education-group family office founded 2024", D, S_FOL),
+    ("Heartland A/S (Holch Povlsen family)", "Single family office", "Aarhus", "Denmark", "Europe", "Varies", "", "Technology, sustainability, education", 3, "", "", "Education listed among investment areas", D, S_FOL),
+    ("Patel Family Office", "Single family office", "Frisco, TX", "USA", "North America", "Varies", "", "Hospitality, healthcare, technology, education", 2, "", "", "Education listed among investment areas", D, S_FOL),
+    ("Morales Capital Partners", "Single family office", "Coral Gables, FL", "USA", "North America", "Venture, growth, buyout", "", "Healthcare, financial services, education technology, consumer", 4, "", "", "Edtech named as a focus area", D, S_FOL),
+    ("Beemok Capital", "Single family office", "Charleston, SC", "USA", "North America", "Varies", "", "Wellness, mental health, education", 3, "", "", "Education listed among focus areas", D, S_FOL),
+    ("Tao Capital Partners (Pritzker family)", "Single family office", "San Francisco", "USA", "North America", "Early-stage VC to later stage", "", "Sustainability, mobility, healthcare, education, consumer tech", 4, "", "", "Early-stage venture incl. education", D, S_FOL),
+    ("Kwanza Jones & Jose E. Feliciano Initiative", "Single family office", "Los Angeles", "USA", "North America", "Private markets + grants", "", "Education, entrepreneurship, equity, empowerment", 4, "", "", "Invests in education and entrepreneurship", D, S_FOL),
+    ("Redbadge Pacific", "Multi-family office", "King of Prussia, PA", "USA", "North America", "VC, PE", "", "ICT, healthcare, education; Korea and SE Asia", 3, "", "", "Education listed among VC sectors", D, S_FOL),
+    ("Gelman Brothers Family Investment Office", "Single family office", "Los Angeles", "USA", "North America", "Venture, micro-cap PE", "", "Education, IT, software", 3, "", "", "Founder-exit family office investing in education", D, S_FOL),
+    ("Floreat Park (Carson family)", "Single family office", "Bethesda, MD", "USA", "North America", "Direct and fund investments", "", "Education, financial literacy, workforce development", 4, "", "", "Supports education and workforce development", D, S_FOL),
+    ("Aceana Group", "Single family office", "Key Biscayne, FL", "USA", "North America", "VC, PE, co-invest", "", "Technology, AI, deep tech", 2, "", "", "Tech-focused family office in education-tagged list", D, S_FOL),
+    ("LI Family Office", "Single family office", "Washington", "USA", "North America", "All stages, global", "", "Sustainable investments incl. education in emerging markets", 3, "", "", "Education listed among sectors", D, S_FOL),
+    ("ONE WORLD Investments", "Single family office", "Palo Alto", "USA", "North America", "Early stage direct", "", "Healthcare, climate, education, financial access", 4, "", "", "Direct early-stage investing incl. education", D, S_FOL),
+    ("Man Capital (Mansour family)", "Single family office", "London", "UK", "Europe", "Varies", "", "Education, healthcare, technology", 3, "", "", "Education listed first among sectors", D, S_FOL),
+    ("Emerald Investment Partners (McIntosh family)", "Single family office", "London", "UK", "Europe", "Public and private", "", "Real estate, healthcare, biotech, education", 2, "", "", "Education listed among interests", D, S_FOL),
+    ("Skip Capital", "Single family office", "Sydney", "Australia", "Oceania", "Early stage to pre-IPO", "", "Technology, health tech, software", 2, "", "", "Tech venture family office in education-tagged list", D, S_FOL),
+    ("Sandbar Investments (Smorgon family)", "Single family office", "Sydney", "Australia", "Oceania", "VC, PE", "", "Media, education, food, manufacturing", 2, "", "", "Education listed among sectors", D, S_FOL),
+    ("ZBAI Family Office", "Single family office", "Gold Coast, QLD", "Australia", "Oceania", "Direct + funds", "", "Healthcare, education, technology", 3, "", "", "Education listed among sectors", D, S_FOL),
+    ("Al Faisal Holding (Al Thani family)", "Single family office", "Doha", "Qatar", "Middle East", "Operating + investing", "", "Education among operating sectors", 2, "", "", "Education listed among sectors", D, S_FOL),
+    ("CoastCap Group", "Single family office", "Vienna", "Austria", "Europe", "Seed, growth", "", "Automation, technology, applied science", 2, "", "", "Seed-investing family office in education-tagged list", D, S_FOL),
+    ("Hansmann Family Office", "Single family office", "Vienna", "Austria", "Europe", "VC, PE", "", "Consumer, deep tech, enterprise software", 2, "", "", "Backs startups; in education-tagged list", D, S_FOL),
+    ("Seed Group", "Single family office (Dubai royal family)", "Dubai", "UAE", "Middle East", "Strategic partnerships", "", "Technology and other sectors", 2, "", "", "In education-tagged list", D, S_FOL),
+    ("WAMI Capital (Transworld Group)", "Single family office", "Dubai", "UAE", "Middle East", "Venture", "", "Edtech, fintech, healthtech, gaming", 4, "", "", "Edtech named first among sectors", D, S_FOL),
+    ("HFI Global AG", "Single family office", "Lucerne", "Switzerland", "Europe", "PE, private debt", "", "Fintech, edtech, proptech, data analytics", 3, "", "", "Edtech named among sectors", D, S_FOL),
+    ("BlueTop Group", "Single family office", "Hong Kong", "Hong Kong", "Asia", "Varies", "", "Education services, property, manufacturing", 2, "", "", "Operates education services", D, S_FOL),
+    ("Odyssey 44 (Kusik family)", "Single family office", "Prague", "Czech Republic", "Europe", "Varies", "", "Education and real estate", 3, "", "", "Education a stated focus", D, S_FOL),
+    ("Lionrock Capital", "Single family office", "Singapore", "Singapore", "Asia", "Private businesses + funds", "", "Education and healthcare in emerging Asia", 3, "", "", "Education a stated focus", D, S_FOL),
+    ("Blink C.V.", "Single family office (impact)", "Amsterdam", "Netherlands", "Europe", "Funds + selected businesses", "", "Economic empowerment, inequality, education", 3, "", "", "Impact family office incl. education", D, S_FOL),
+
+    # newcurrent.substack.com - edtech-credentialed names on the 2026 Seed 100
+    ("Lars Fjeldsoe-Nielsen (Owl Ventures)", "Investor (GP)", "London / San Francisco", "USA", "Global", "Seed to growth", "", "Global education investments", 5, "", "https://owlvc.com", "Joined Owl as GP in 2025; #78 on 2026 Seed 100", D, S_SUB),
+    ("Chi-Hua Chien (Goodwater Capital)", "Investor (GP)", "Burlingame, CA", "USA", "North America", "Seed to Series A", "", "Education among seven core 'human utility' sectors", 4, "Ello", "https://www.goodwatercap.com", "Led Goodwater's $15M Series A in Ello (AI reading coach)", D, S_SUB),
+    ("Gokul Rajaram", "Angel", "San Francisco", "USA", "North America", "Seed", "", "Edtech a listed sector", 4, "EduFire, Learneo (Course Hero)", "", "#20 on 2026 Seed 100", D, S_SUB),
+    ("Homebrew (Hunter Walk & Satya Patel)", "VC - seed", "San Francisco", "USA", "North America", "Seed", "", "'New Work' thesis: how people learn and work", 4, "ClassDojo, Ello", "https://homebrew.co", "Returning Series A investor in Ello", D, S_SUB),
+    ("Ann Miura-Ko (Floodgate)", "Investor (GP)", "Palo Alto", "USA", "North America", "Pre-seed to Series A", "", "'Mass Cognition': AI expanding human learning", 4, "Thinkful", "https://www.floodgate.com", "#29 on 2026 Seed 100", D, S_SUB),
+    ("Ali Partovi (Neo)", "Investor (founder)", "San Francisco", "USA", "North America", "Pre-seed, seed", "", "Backs founders while still in school", 3, "", "https://neo.com", "#19 on 2026 Seed 100", D, S_SUB),
+    ("Yun-Fang Juan (Brighter Capital)", "Investor", "San Francisco", "USA", "North America", "Seed", "", "College access", 3, "Empowerly", "", "#60 on 2026 Seed 100", D, S_SUB),
+    ("Aileen Lee (Cowboy Ventures)", "Investor (GP)", "Palo Alto", "USA", "North America", "Seed, Series A", "", "Employer-sponsored learning", 4, "Guild", "https://www.cowboy.vc", "#100 on 2026 Seed 100", D, S_SUB),
+    ("Micah Rosenbloom (Founder Collective)", "Investor (GP)", "Boston", "USA", "North America", "Seed", "", "Early childhood and consumer learning", 4, "Lovevery, uLesson", "https://www.foundercollective.com", "#71 on 2026 Seed 100", D, S_SUB),
+    ("Microsoft M12", "Corporate VC", "Seattle", "USA", "North America", "Series A+", "$1M-$10M", "AI-in-education infrastructure", 4, "Cloudforce", "https://m12.vc", "Co-led $10M Cloudforce Series A with Owl (Jan 2026)", D, S_SUB),
+
+    # ellty.com - edtech, higher-ed and e-learning investor articles
+    ("Bonsal Capital", "VC - edtech impact", "Baltimore", "USA", "North America", "Seed, Series A", "", "K-12, higher ed, workforce learning", 4, "", "https://www.bonsalcapital.com", "", D, S_ELL1),
+    ("Runa Capital", "VC - multi-stage", "Luxembourg / San Francisco", "Luxembourg", "Europe", "Seed to Series B", "$1M-$5M", "B2B SaaS, edtech, deep tech", 3, "", "https://runacap.com", "", D, S_ELL1),
+    ("Leeds Illuminate", "Growth investor - education & work", "New York", "USA", "North America", "Series A to growth", "", "Workforce development, adult learning", 4, "", "https://www.leedsilluminate.com", "", D, S_ELL1),
+    ("Urban Innovation Fund", "VC - seed", "San Francisco", "USA", "North America", "Pre-seed to Series A", "", "Urban tech incl. education", 3, "", "https://www.urbaninnovationfund.com", "", D, S_ELL1),
+    ("Hoxton Ventures", "VC - early stage", "London", "UK", "Europe", "Seed, Series A", "", "Software incl. edtech", 2, "", "https://www.hoxtonventures.com", "", D, S_ELL1),
+    ("RTP Global", "VC - early stage", "London / NYC", "UK", "Global", "Seed to Series B", "", "Tech incl. education", 2, "", "https://rtp.vc", "", D, S_ELL1),
+    ("Bessemer Venture Partners", "VC - multi-stage", "San Francisco", "USA", "North America", "Seed to growth", "", "Generalist with edtech portfolio", 2, "", "https://www.bvp.com", "", D, S_ELL1),
+    ("Index Ventures", "VC - multi-stage", "London / San Francisco", "UK", "Global", "Seed to growth", "", "Generalist with edtech portfolio", 2, "", "https://www.indexventures.com", "", D, S_ELL1),
+    ("A-Street", "Investor - K-12", "Boston", "USA", "North America", "Series A to growth", "", "PreK-12 education technology", 3, "", "https://astreet.com", "", D, S_ELL1),
+    ("Flyer One Ventures", "VC - early stage", "Kyiv / Prague", "Ukraine", "Europe", "Pre-seed to Series A", "", "Edtech among focus areas", 3, "", "https://flyerone.vc", "", D, S_ELL1),
+    ("Kaplan (corporate)", "Corporate / strategic", "New York", "USA", "North America", "Seed, Series A, strategic", "", "Test prep, degree alternatives, tutoring", 3, "", "https://www.kaplan.com", "", D, S_ELL2),
+    ("Daphni", "VC - early stage", "Paris", "France", "Europe", "Series A to C", "", "Bootcamps, online degrees, corporate training", 3, "OpenClassrooms, 360Learning", "https://www.daphni.com", "", D, S_ELL2),
+    ("Salesforce Ventures", "Corporate VC", "San Francisco", "USA", "North America", "Series B to growth", "$10M+", "Workforce platforms, career services, corporate learning", 2, "Handshake, Degreed", "https://www.salesforceventures.com", "", D, S_ELL2),
+    ("Novak Biddle Venture Partners", "VC", "Washington DC", "USA", "North America", "Seed to Series B", "", "Continuing education, professional development, certification", 3, "", "", "", D, S_ELL2),
+    ("Female Founders Fund", "VC - seed", "New York", "USA", "North America", "Pre-seed to Series A", "", "Women-led companies incl. student wellbeing", 2, "", "https://femalefounders.fund", "", D, S_ELL2),
+    ("Eight Roads Ventures", "VC - growth", "London", "UK", "Global", "Series A to growth", "$5M+", "Online degrees, bootcamps, workforce upskilling", 3, "Great Learning, upGrad", "https://eightroads.com", "", D, S_ELL2),
+    ("K Street Capital", "VC - pre-seed/seed", "Washington DC", "USA", "North America", "Pre-seed, seed", "", "Education technology", 3, "", "", "", D, S_ELL3),
+    ("EduLab Capital", "VC - seed", "Boston / Tokyo", "USA", "Global", "Seed", "", "Cross-border learning, assessment, AI education", 4, "", "", "", D, S_ELL3),
+    ("Ufi VocTech Trust (Ufi Ventures)", "Impact investor - vocational skills", "London", "UK", "Europe", "Pre-seed, seed + grants", "", "Adult learning, upskilling, vocational training", 5, "", "https://www.ufi.co.uk", "Second fund launched late 2024", D, S_ELL3),
+
+    # pitchkit.net - edtech-tagged investors (health/biotech mis-tags skipped)
+    ("Acton Capital", "VC", "Munich", "Germany", "Europe", "Series A, Series B", "", "Edtech, fintech, logistics", 2, "", "https://www.actoncapital.com", "Last deal Nov 2026", D, S_PK),
+    ("Nordic Impact Funds", "Impact VC", "Denmark", "Denmark", "Europe", "Pre-seed, seed", "", "Cleantech, edtech, healthtech", 3, "", "", "Last deal Oct 2026", D, S_PK),
+    ("Algebra Ventures", "VC", "Cairo", "Egypt", "Africa", "Seed, Series A", "", "Fintech, SaaS, healthtech, edtech", 2, "", "https://www.algebraventures.com", "Last deal Jun 2026", D, S_PK),
+    ("Holtzbrinck Digital", "Corporate VC", "Munich", "Germany", "Europe", "Seed, Series A", "", "Consumer, edtech, marketplaces", 3, "", "", "", D, S_PK),
+    ("Nordic Makers", "VC - angel collective", "Copenhagen", "Denmark", "Europe", "Pre-seed, seed", "", "SaaS, enterprise, AI", 2, "", "https://www.nordicmakers.vc", "", D, S_PK),
+    ("Savannah Fund", "VC - seed", "Nairobi", "Kenya", "Africa", "Pre-seed, seed", "", "Agritech, fintech, edtech in East Africa", 3, "", "", "New fund 2025", D, S_PK),
+    ("VAR Ventures", "VC - seed", "Copenhagen", "Denmark", "Europe", "Pre-seed, seed", "", "Agritech, edtech, energy", 2, "", "", "", D, S_PK),
+    ("Venturra Capital", "VC", "Jakarta", "Indonesia", "Asia", "Seed, Series A", "", "SEA tech incl. edtech", 2, "", "", "New fund 2024", D, S_PK),
+    ("Yamaha Music Innovation Fund", "Corporate VC", "Japan", "Japan", "Asia", "Seed+", "", "AI, edtech, music hardware", 2, "", "", "New fund 2025", D, S_PK),
+    ("Lightrock", "Impact growth investor", "London / Zurich", "UK", "Global", "Growth", "$10M+", "Emerging-market impact incl. education", 2, "", "https://www.lightrock.com", "", D, S_PK),
+    ("Norrsken22", "VC - Africa growth", "Stockholm / Africa", "Sweden", "Africa", "Series A+", "", "African tech incl. edtech", 2, "", "https://www.norrsken22.com", "", D, S_PK),
+    ("Norrsken Foundation / Norrsken VC", "Impact VC", "Stockholm", "Sweden", "Europe", "Seed, Series A", "", "Impact tech incl. education", 3, "", "https://www.norrsken.org", "", D, S_PK),
+    ("Future Africa", "VC - seed", "Lagos", "Nigeria", "Africa", "Pre-seed, seed", "", "African tech incl. edtech", 2, "", "https://www.future.africa", "", D, S_PK),
+    ("Seedstars", "VC / accelerator", "Geneva", "Switzerland", "Global", "Pre-seed, seed", "", "Emerging-market startups incl. edtech", 2, "", "https://www.seedstars.com", "", D, S_PK),
+    ("Samaipata", "VC - seed", "Madrid / London", "Spain", "Europe", "Seed", "", "Marketplaces and platforms incl. learning", 2, "", "https://www.samaipata.vc", "", D, S_PK),
+    ("Blenheim Chalcot", "Venture builder", "London", "UK", "Europe", "Venture building", "", "Has built edtech businesses", 2, "", "https://www.blenheimchalcot.com", "", D, S_PK),
+    ("Bridges Fund Management", "Impact investor", "London", "UK", "Europe", "Growth", "", "Sustainable and impact growth incl. education", 2, "", "https://www.bridgesfundmanagement.com", "", D, S_PK),
+    ("Backstage Capital", "VC - pre-seed", "Los Angeles", "USA", "North America", "Pre-seed", "$25K-$100K", "Underrepresented founders", 2, "", "https://backstagecapital.com", "", D, S_PK),
+]
+
+# Non-dilutive money and pitch competitions (from the Substack map).
+COMPETITIONS = [
+    ("IES / Dept. of Education SBIR", "Federal grant", "Phase I up to $250K, Phase II up to $1M", "26 edtech awards in 2025; FY2026 deadline 29 Jun 2026", "https://ies.ed.gov/sbir/"),
+    ("NewSchools Venture Fund grants", "Open-call grant", "$150K-$250K unrestricted", "Early-stage K-12; rolling review", "https://www.newschools.org"),
+    ("Jacobs Foundation LEIF", "Fund programme", "CHF 40M programme", "Bridges research and edtech investment", "https://jacobsfoundation.org"),
+    ("Chan Zuckerberg Initiative - Learning Commons", "Relationship-based funder", "Varies", "AI-in-education infrastructure", "https://chanzuckerberg.com"),
+    ("Overdeck Family Foundation", "Relationship-based funder", "$75M+ edtech grants in 2025", "Literacy, math, AI tutoring with evidence", "https://overdeck.org"),
+    ("GSV Cup (ASU+GSV Summit)", "Pitch competition", "Visibility to specialist VCs", "50 picked from 3,000 nominations (Apr 2026)", "https://www.asugsvsummit.com"),
+    ("EdTech Week Shark Tank", "Pitch competition", "Up to $250K pledged", "NYC, October; under $10M raised/revenue", "https://www.edtechweek.com"),
+    ("GESAwards (Global EdTech Startup Awards)", "Pitch competition", "Global finals at Bett London", "January; 9,000+ startups have competed", "https://www.gesawards.org"),
+    ("SXSW EDU Launch", "Pitch competition", "Awards + press", "Austin, March", "https://www.sxswedu.com"),
+    ("LearnLaunch Breakthrough to Scale", "Accelerator", "$50K initial check", "Boston, May cohort", "https://learnlaunch.org"),
+]
+
 # Pitch tracker columns appended to every row so the sheet doubles as a CRM.
 TRACKER = ["Warm intro path", "Owner", "Status", "Last contact", "Next step", "Notes"]
 
 
+SHZ = "Directory: Shizune deal data (Dec 2026)"
+REGIONS = {
+    "North America": {"United States", "USA", "Canada", "Mexico"},
+    "Latin America": {"Brazil", "Argentina", "Chile", "Colombia", "Peru", "Ecuador", "Uruguay", "Costa Rica"},
+    "Middle East": {"United Arab Emirates", "UAE", "Saudi Arabia", "Qatar", "Bahrain", "Kuwait", "Israel", "Turkey", "Jordan", "Lebanon", "Oman"},
+    "Africa": {"Nigeria", "Kenya", "South Africa", "Egypt", "Rwanda", "Ghana", "Ethiopia", "Cameroon", "Morocco", "Tunisia"},
+    "Asia": {"India", "China", "Singapore", "Japan", "South Korea", "Hong Kong", "Indonesia", "Malaysia", "Vietnam", "Thailand", "Philippines", "Taiwan", "Pakistan", "Bangladesh"},
+    "Oceania": {"Australia", "New Zealand"},
+}
+# Shizune spellings of investors already in the curated rows.
+ALIASES = {"emergevc": "emergeeducation", "newenterpriseassociates": "nea",
+           "peakxvpartners": "peakxvpartnersexsequoiaindiasea"}
+
+
+def norm(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def region_of(country):
+    for reg, names in REGIONS.items():
+        if country in names:
+            return reg
+    return "Europe" if country else ""
+
+
+def shizune_rows(curated_keys):
+    """Rows from shizune_import.csv, plus signals for investors already curated."""
+    path = os.path.join(HERE, "shizune_import.csv")
+    if not os.path.exists(path):
+        return [], {}
+    rows, signals = [], {}
+    for r in csv.DictReader(open(path, encoding="utf-8")):
+        deals, recent = int(r["deals"] or 0), int(r["recent_deals"] or 0)
+        signal = f"{deals} education/edtech deals" + (f", {recent} in last 12 months" if recent else "")
+        key = ALIASES.get(norm(r["name"]), norm(r["name"]))
+        if key in curated_keys:
+            signals[key] = signal
+            continue
+        angel_list = "angel" in r["lists"]
+        if r["kind"] == "Person":
+            kind = "Angel"
+        elif angel_list:
+            kind = "Angel group / investor (angel list)"
+        else:
+            kind = "VC / investor"
+        score = 4 if deals >= 40 else 3 if deals >= 10 else 2
+        if recent >= 5:
+            score += 1
+        markets = sorted({s.replace("edtech-angel-investors-", "angels: ").replace("edtech-investors-", "edtech: ").replace("education-investors-", "education: ").replace("education-vc-funds-", "education VCs: ").replace("recruiting-investors-", "recruiting: ").replace("-", " ")
+                          for s in r["lists"].split()})
+        thesis = r["tags"] + (f" | Shizune lists: {', '.join(markets[:6])}" if markets else "")
+        rows.append((r["name"], kind, r["city"], r["country"], region_of(r["country"]), r["stages"],
+                     f"Round size {r['typical_round']}" if r["typical_round"] else "", thesis, min(score, 5), "", r["url"], signal, SHZ, r["source"]))
+    return rows, signals
+
+
 def main():
-    rows = sorted(ROWS, key=lambda r: (-r[8], r[1], r[0]))
-    assert len({r[0] for r in rows}) == len(rows), "duplicate investor name"
+    curated = list(ROWS) + list(DIRECTORY_ROWS)
+    keys = {norm(r[0]) for r in curated}
+    assert len(keys) == len(curated), "duplicate investor name"
+    extra, signals = shizune_rows(keys)
+    merged = []
+    for r in curated:
+        sig = signals.get(norm(r[0]))
+        if sig:
+            r = r[:11] + ((r[11] + "; " if r[11] else "") + "Shizune: " + sig,) + r[12:]
+        merged.append(r)
+    rows = sorted(merged + extra, key=lambda r: (-r[8], r[1], r[0]))
 
     csv_path = os.path.join(HERE, "lifelong_learning_investors.csv")
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
@@ -215,7 +393,7 @@ def main():
     table.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
     ws.add_table(table)
     ws.freeze_panes = "B2"
-    widths = [34, 30, 20, 12, 14, 22, 18, 48, 10, 28, 40, 48, 26, 40] + [20] * len(TRACKER)
+    widths = [34, 30, 20, 12, 14, 22, 18, 60, 10, 28, 40, 48, 30, 40] + [20] * len(TRACKER)
     for i, wdt in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = wdt
     tracker_fill = PatternFill("solid", fgColor="FFF4CC")
@@ -234,7 +412,7 @@ def main():
         sm.append([reg, sum(1 for r in rows if r[4] == reg)])
     sm.append([])
     sm.append(["Verification", "Count"])
-    for v in (V, K):
+    for v in (V, K, D, SHZ):
         sm.append([v, sum(1 for r in rows if r[12] == v)])
     sm.append([])
     sm.append(["Total investors", len(rows)])
@@ -253,6 +431,10 @@ def main():
         "2 = possible but low-probability; 1 = not used.",
         f"'{V}': a 2025-2026 deal, fund close or listing was found in a web search; see Source.",
         f"'{K}': long-standing public record; confirm the fund is still investing before outreach.",
+        f"'{D}': from investor directories (familyofficelist.com, ellty.com, pitchkit.net, a Substack edtech map); "
+        "directory write-ups can be auto-generated, so check before outreach.",
+        f"'{SHZ}': from shizune.co edtech/education lists (global, by country, and edtech angels by country). "
+        "Fit score comes from their education deal count (40+ = 4, 10+ = 3, else 2) plus 1 if 5+ deals in the last 12 months.",
         "Only organisation-level public information is included - no personal emails or phone numbers. "
         "Approach via the website pitch form, LinkedIn, or a warm intro from a portfolio founder.",
         "Yellow columns are a pitch tracker for your team to fill in.",
@@ -266,6 +448,15 @@ def main():
     for row in notes.iter_rows():
         row[0].alignment = Alignment(wrap_text=True)
     notes["A1"].font = Font(bold=True, size=14)
+
+    comp = wb.create_sheet("Grants & competitions")
+    comp.append(["Name", "Kind", "Money / prize", "Notes", "Website"])
+    for c in COMPETITIONS:
+        comp.append(list(c))
+    for i, wdt in enumerate([40, 26, 34, 50, 34], 1):
+        comp.column_dimensions[get_column_letter(i)].width = wdt
+    for c in comp[1]:
+        c.font = Font(bold=True)
 
     xlsx_path = os.path.join(HERE, "lifelong_learning_investors.xlsx")
     wb.save(xlsx_path)
