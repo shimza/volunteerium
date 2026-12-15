@@ -12,7 +12,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "shizune_import.csv")
-FIELDS = ["name", "kind", "city", "country", "url", "deals", "recent_deals",
+FIELDS = ["name", "kind", "city", "country", "url", "linkedin", "twitter", "deals", "recent_deals",
           "stages", "typical_round", "tags", "lists", "source"]
 
 LD = re.compile(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', re.S)
@@ -65,6 +65,8 @@ def main(src_dir):
                     rec = found[o["name"]] = dict(
                         name=o["name"], kind=o["@type"], city=addr.get("addressLocality", ""),
                         country=addr.get("addressCountry", ""), url=o.get("url", ""),
+                        linkedin=next((u for u in o.get("sameAs", []) if "linkedin.com" in u), ""),
+                        twitter=next((u for u in o.get("sameAs", []) if "twitter.com" in u or "x.com" in u), ""),
                         deals=0, recent_deals=0, stages=st.group(1) if st else "",
                         typical_round=rd.group(1).replace("–", "-") if rd else "",
                         tags=", ".join(tags[:6]), lists=[], source="")

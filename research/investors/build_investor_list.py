@@ -46,13 +46,13 @@ COLUMNS = [
 #  portfolio, website, signal, verification, source)
 ROWS = [
     # ---------- Specialist edtech / learning & work VCs ----------
-    ("Reach Capital", "VC - edtech/workforce specialist", "San Francisco", "USA", "North America", "Pre-seed to Series B", "$500K-$5M", "AI for learning, health and work; lifelong learning", 5, "Outschool", "https://www.reachcap.com", "Closed $265M Fund V (Aug 2026) for AI startups in learning, health and work", V, S_REACH),
+    ("Reach Capital", "VC - edtech/workforce specialist", "San Francisco", "USA", "North America", "Pre-seed to Series B", "$500K-$5M", "AI for learning, health and work; lifelong learning", 5, "Outschool", "https://reachcapital.com", "Closed $265M Fund V (Aug 2026) for AI startups in learning, health and work", V, S_REACH),
     ("Owl Ventures", "VC - edtech specialist", "San Francisco", "USA", "North America", "Pre-seed to pre-IPO", "$1M-$50M+", "Full-spectrum education: K12, higher ed, workforce", 5, "See owlvc.com portfolio", "https://owlvc.com", "Led rounds incl. a 2025 seed", V, S_NMP),
-    ("Learn Capital", "VC - edtech specialist", "San Francisco", "USA", "North America", "Seed to growth", "$3M-$25M", "Human capital development, lifelong learning, workforce training", 5, "Udemy, Edmodo", "https://www.learncapital.com", "Symba seed (2025) listed in directories", V, S_FUNDR),
+    ("Learn Capital", "VC - edtech specialist", "San Francisco", "USA", "North America", "Seed to growth", "$3M-$25M", "Human capital development, lifelong learning, workforce training", 5, "Udemy, Edmodo", "https://learn.vc", "Symba seed (2025) listed in directories", V, S_FUNDR),
     ("GSV Ventures", "VC - edtech specialist", "Chicago / San Francisco", "USA", "North America", "Seed to Series B", "$1M-$10M", "Pre-K to Gray: learning across the lifespan", 5, "ClassDojo, Degreed", "https://gsv.ventures", "Frequently named top edtech investor in 2026 lists", V, S_PEONY),
-    ("Emerge Education", "VC - edtech/future of work", "London", "UK", "Europe", "Pre-seed, seed", "$250K-$2M", "Human capital development: consumer learning, careers, AI at work", 5, "See emerge.education portfolio", "https://emerge.education", "~$75M pre-seed fund for human capital development", V, S_VEST),
+    ("Emerge Education", "VC - edtech/future of work", "London", "UK", "Europe", "Pre-seed, seed", "$250K-$2M", "Human capital development: consumer learning, careers, AI at work", 5, "See emerge.education portfolio", "https://emergecapital.vc", "~$75M pre-seed fund for human capital development", V, S_VEST),
     ("Brighteye Ventures", "VC - edtech/'HumanOS'", "Brussels / Paris", "Belgium", "Europe", "Pre-seed to Series A", "$500K-$5M", "AI learning, productivity, talent tech, labour infrastructure", 5, "See brighteyevc.com portfolio", "https://www.brighteyevc.com", "Fund III first close $72M (Sep 2026), thesis widened to 'HumanOS'", V, S_BRIGHT),
-    ("Educapital", "VC - edtech/future of work", "Paris", "France", "Europe", "Seed to Series B", "$1M-$8M", "Edtech and future of work", 5, "See educapital.fr", "https://www.educapital.fr", "Most equity rounds in one 2025 research set", V, S_NMP),
+    ("Educapital", "VC - edtech/future of work", "Paris", "France", "Europe", "Seed to Series B", "$1M-$8M", "Edtech and future of work", 5, "See educapital.fr", "https://educapitalvc.com", "Most equity rounds in one 2025 research set", V, S_NMP),
     ("JFF Ventures", "Impact VC - workforce", "Boston", "USA", "North America", "Pre-seed, seed", "$250K-$2M", "Future of work, workforce mobility, economic advancement", 5, "", "https://www.jff.org/what-we-do/impact-stories/jff-ventures/", "Named as active 2026 edtech/workforce investor", V, S_PEONY),
     ("WGU Labs", "University-affiliated venture/innovation lab", "Salt Lake City", "USA", "North America", "Pre-seed, seed", "$100K-$1M", "Post-secondary learning, student success, workforce", 4, "", "https://www.wgulabs.org", "Named in 2026 edtech investor lists", V, S_PEONY),
     ("Edovate Capital", "VC - edtech specialist", "New York", "USA", "North America", "Seed to Series A", "$500K-$3M", "Edtech, K12 to workforce", 4, "", "https://www.edovatecapital.com", "Named in 2026 edtech investor lists", V, S_FUNDR),
@@ -457,6 +457,19 @@ def main():
         comp.column_dimensions[get_column_letter(i)].width = wdt
     for c in comp[1]:
         c.font = Font(bold=True)
+
+    # Top-100 contact routes: only emails the firms publish themselves.
+    top_path = os.path.join(HERE, "top100_contacts.csv")
+    if os.path.exists(top_path):
+        top = list(csv.reader(open(top_path, encoding="utf-8")))
+        tp = wb.create_sheet("Top 100 contacts", 0)
+        for r in top:
+            tp.append(r)
+        tp.freeze_panes = "C2"
+        for i, wdt in enumerate([6, 34, 26, 8, 30, 40, 34, 44, 40, 44, 14, 30, 60], 1):
+            tp.column_dimensions[get_column_letter(i)].width = wdt
+        for c in tp[1]:
+            c.font = Font(bold=True)
 
     xlsx_path = os.path.join(HERE, "lifelong_learning_investors.xlsx")
     wb.save(xlsx_path)
