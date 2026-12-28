@@ -9,7 +9,14 @@ Runs `llama.cpp` (Vulkan) and JupyterLab on **Ubuntu 26.04 LTS**.
 
     ./setup.sh /path/on/nvme/llm
 
-Put a `.gguf` model in `/path/on/nvme/llm/models`, then run `systemctl --user restart llama`.
+Download a model, then restart the server:
+
+    cd /path/on/nvme/llm/models
+    # Smarter: 12.1 GB, tight fit on a 16 GB card
+    curl -fLO https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf
+    # Lighter: 5.0 GB, leaves room for long documents
+    curl -fLO https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf
+    systemctl --user restart llama
 
 - Chat: http://127.0.0.1:8080
 - Notebook: http://127.0.0.1:8888 (get the token with `<data-dir>/venv/bin/jupyter lab list`)
