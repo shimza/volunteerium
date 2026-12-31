@@ -331,6 +331,12 @@ def region_of(country):
     return "Europe" if country else ""
 
 
+PEOPLE_TAGS = re.compile(r"edtech|education|learning|training|social|impact|non ?profit|human resources|recruit|"
+                         r"employment|career|children|community|women|youth|developing countries|software|saas|"
+                         r"artificial intelligence|machine learning|apps|internet|information technology|consumer|"
+                         r"mobile|media|marketplace|content", re.I)
+
+
 def shizune_rows(curated_keys):
     """Rows from shizune_import.csv, plus signals for investors already curated."""
     path = os.path.join(HERE, "shizune_import.csv")
@@ -339,7 +345,15 @@ def shizune_rows(curated_keys):
     rows, signals = [], {}
     for r in csv.DictReader(open(path, encoding="utf-8")):
         deals, recent = int(r["deals"] or 0), int(r["recent_deals"] or 0)
-        signal = f"{deals} education/edtech deals" + (f", {recent} in last 12 months" if recent else "")
+        impact, impact_recent = int(r.get("impact_deals") or 0), int(r.get("impact_recent") or 0)
+        parts = []
+        if deals:
+            parts.append(f"{deals} education/edtech deals" + (f", {recent} in last 12 months" if recent else ""))
+        if impact:
+            parts.append(f"{impact} impact deals" + (f", {impact_recent} in last 12 months" if impact_recent else ""))
+        signal = "; ".join(parts)
+        if not deals and not PEOPLE_TAGS.search(r["tags"]):
+            continue  # impact investor outside learning, people, social or software themes
         key = ALIASES.get(norm(r["name"]), norm(r["name"]))
         if key in curated_keys:
             signals[key] = signal
@@ -351,15 +365,183 @@ def shizune_rows(curated_keys):
             kind = "Angel group / investor (angel list)"
         else:
             kind = "VC / investor"
-        score = 4 if deals >= 40 else 3 if deals >= 10 else 2
-        if recent >= 5:
-            score += 1
-        markets = sorted({s.replace("edtech-angel-investors-", "angels: ").replace("edtech-investors-", "edtech: ").replace("education-investors-", "education: ").replace("education-vc-funds-", "education VCs: ").replace("recruiting-investors-", "recruiting: ").replace("-", " ")
+        if deals:
+            score = (4 if deals >= 40 else 3 if deals >= 10 else 2) + (recent >= 5)
+        else:  # impact-only investors: no education deals on record
+            score = 3 if impact >= 40 or impact_recent >= 5 else 2
+        markets = sorted({s.replace("edtech-angel-investors-", "angels: ").replace("edtech-investors-", "edtech: ").replace("education-investors-", "education: ").replace("education-vc-funds-", "education VCs: ").replace("recruiting-investors-", "recruiting: ").replace("social-impact-angel-investors-", "impact angels: ").replace("social-impact-investors-", "social impact: ").replace("impact-investors-", "impact: ").replace("-", " ")
                           for s in r["lists"].split()})
         thesis = r["tags"] + (f" | Shizune lists: {', '.join(markets[:6])}" if markets else "")
         rows.append((r["name"], kind, r["city"], r["country"], region_of(r["country"]), r["stages"],
                      f"Round size {r['typical_round']}" if r["typical_round"] else "", thesis, min(score, 5), "", r["url"], signal, SHZ, r["source"]))
     return rows, signals
+
+
+LEGAL = re.compile(r"\b(llc|inc|ltd|limited|sa|as|ag|ab|lp|gmbh|pte|pty|co|kg|sas|the|company)\b\.?", re.I)
+
+
+def base_key(name):
+    """Name key that ignores legal suffixes and bracketed notes, for de-duplicating sources."""
+    return norm(LEGAL.sub("", re.sub(r"\(.*?\)", "", name)))
+
+
+def familyoffice_rows(taken):
+    """Rows from familyoffice_import.csv that are not already on the list."""
+    path = os.path.join(HERE, "familyoffice_import.csv")
+    if not os.path.exists(path):
+        return []
+    rows = []
+    for r in csv.DictReader(open(path, encoding="utf-8")):
+        k = base_key(r["name"])
+        if any(k == t or (len(k) > 6 and (t.startswith(k) or k.startswith(t))) for t in taken):
+            continue
+        taken.add(k)
+        lists = r["lists"].split()
+        src = ("https://familyofficelist.com/lists/family-offices-investing-in-"
+               + (lists[0] if lists[0] != "p2" else "education") + "/")
+        rows.append((r["name"], r["type"], r["city"], r["country"], region_of(r["country"]),
+                     "Direct investments", "", f"{r['desc']} Tags: {r['tags']}", int(r["score"]), "", "",
+                     "Listed by familyofficelist.com under: " + ", ".join(l if l != "p2" else "education" for l in lists),
+                     D, src))
+    return rows
+
+
+# ---------- Check-size tiers ----------
+CHECK_TIERS = [
+    ("Small", "$5K-$100K",
+     "Individual angels, angel-group members, crowdfunding, accelerators",
+     "A slice of a pre-seed round, usually on a SAFE or convertible note. Several small cheques add up to one round.",
+     "A believable founder, a clear problem, a demo; ideally a lead investor already committed.",
+     "Days to a few weeks"),
+    ("Medium", "$100K-$1M",
+     "Pre-seed/seed funds, micro-VCs, syndicates, family offices' direct deals, angel groups investing together, grants",
+     "Leads or anchors a pre-seed, or fills a big part of a seed round.",
+     "A working product with early users, pilots or first revenue, and good learning/engagement numbers.",
+     "2-8 weeks"),
+    ("Big", "$1M+ (seed lead $1-5M; Series A $5-20M; growth $20M+)",
+     "Specialist VCs leading rounds, multi-stage funds, corporate VCs, large family offices",
+     "Leads the round, sets the terms, usually takes a board seat.",
+     "Real revenue (often $1M+ a year by Series A) or hard learner/job-outcome data, and repeatable growth.",
+     "1-3 months of partner meetings and diligence"),
+]
+TIER_ORDER = ["Small", "Medium", "Big"]
+MONEY = re.compile(r"\$(\d+(?:\.\d+)?)\s*([KkMm])")
+
+
+def tier_of(amount):
+    return "Small" if amount <= 100e3 else "Medium" if amount <= 1e6 else "Big"
+
+
+def span(lo, hi):
+    return lo if lo == hi else f"{lo}-{hi}"
+
+
+def check_tier(r):
+    """(tier, basis) from a stated cheque size, else inferred from investor type and stages."""
+    name, kind, check, stages = r[0], r[1].lower(), r[6], r[5].lower()
+    if check and not check.startswith("Round size"):
+        amounts = [float(n) * (1e3 if u.lower() == "k" else 1e6) for n, u in MONEY.findall(check)]
+        if amounts:
+            return span(tier_of(min(amounts)), tier_of(max(amounts))), f"Stated cheque size: {check}"
+    if any(w in kind for w in ("angel network", "angel group", "angel community", "angel syndicate",
+                                "platform", "crowdfunding", "directory", "federation")):
+        return "Small-Medium", "Inferred: pooled angel money; each member writes small cheques"
+    if "angel" in kind and "list" not in kind:
+        return "Small", "Inferred: individual angel"
+    if "accelerator" in kind or "programme" in kind or "venture builder" in kind:
+        return "Small", "Inferred: accelerator / programme cheque"
+    if "family office" in kind or "family-office" in kind or "family investment" in kind:
+        return "Medium-Big", "Inferred: family offices usually write $250K-$2M direct cheques"
+    if any(w in kind for w in ("foundation", "philanthrop", "grant", "nonprofit")):
+        return "Medium", "Inferred: grants / programme-related investments, usually $100K-$1M"
+    if "corporate" in kind or "strategic" in kind:
+        return "Big", "Inferred: corporate investors usually join Series A or later"
+    if "angel list" in kind:
+        return "Small-Medium", "Inferred: appears on angel lists"
+    first = stages.split(",")[0].strip() if stages else ""
+    if first in ("pre-seed", "seed", "angel", "convertible note", "grant", "non-equity assistance") or "pre-seed" in stages:
+        return ("Medium-Big" if "series a" in stages and first == "seed" else "Medium"), "Inferred from stage focus: " + r[5]
+    if first:
+        return "Big", "Inferred from stage focus: " + r[5]
+    return "Medium", "Inferred: no stage data"
+
+
+# Hand-written "easy yes" notes for the best-known targets.
+EASY = {
+    "Reach Capital": "AI-native products for learning, health or work at pre-seed to Series A. Leads $1-5M seeds when learner/user growth is fast. Fresh $265M Fund V (Aug 2026), so actively deploying.",
+    "Owl Ventures": "Education companies with real revenue: leads $5M+ Series A/B, seed for standout teams. Currently backing AI learning infrastructure and workforce (co-led Cloudforce Series A, Jan 2026).",
+    "Learn Capital": "Lifelong learning, workforce skills and human-capital platforms with traction. $3-25M cheques, so best from late seed / Series A.",
+    "GSV Ventures": "'Pre-K to Gray' learning across a whole lifetime, seed to Series B ($1-10M). A GSV Cup placement is the warmest way in.",
+    "Emerge Education": "First cheque ($250K-$2M) into UK/European learning, careers and AI-at-work tools, ideally with early B2B pilots.",
+    "Brighteye Ventures": "European 'HumanOS' companies (AI learning, productivity, talent tech). New $72M Fund III (Sep 2026), so deploying $500K-$5M now.",
+    "Educapital": "European edtech and future-of-work companies from seed to Series B ($1-8M).",
+    "JFF Ventures": "Pre-seed/seed tools that move workers into better jobs (economic mobility), $250K-$2M.",
+    "New Markets Venture Partners": "Edtech and workforce companies with measurable outcomes, seed to Series B.",
+    "Rethink Education": "Outcome-focused edtech; did 6 deals in 2025 and is raising Fund IV ($150M target).",
+    "LearnLaunch Fund + Accelerator": "$50K initial cheque for companies accepted into the Boston Breakthrough to Scale cohort (May).",
+    "Ufi VocTech Trust (Ufi Ventures)": "UK adult-skills / vocational tech: GBP 250K first cheque, follow-on up to GBP 1M. Apply through the form; answer within 5 days.",
+    "Jean Hammond": "$25K-$100K angel cheques into edtech across the learner lifespan, especially LearnLaunch-network companies.",
+    "Emerson Collective": "Education and economic-mobility companies with clear mission fit; can use venture or philanthropic money.",
+    "Nexus Family Office": "Workplace AI-skills pre-seed (backed AcademyAI in 2026): the closest match to a lifelong-learning raise.",
+    "Panthera Family Office": "Workplace AI-skills pre-seed (backed AcademyAI in 2026): the closest match to a lifelong-learning raise.",
+    "Kapor Capital": "Seed companies that close gaps of access and opportunity, $100K-$1M.",
+    "Lumina Foundation (Lumina Impact Ventures)": "Learning and credentials after high school, $250K-$2M.",
+    "Strada Education Foundation": "Education-to-employment pathways and career mobility, from grants to seed.",
+    "Imaginable Futures": "Lifelong learning, learner-parents and economic mobility, $500K-$5M plus grants.",
+    "Pearson Ventures": "Strategic: assessment, workforce skills and lifelong-learning products that could plug into Pearson.",
+    "Duolingo (strategic)": "Strategic seed in AI and language learning (backed SigIQ.ai in 2025).",
+    "Microsoft M12": "AI-in-education infrastructure at Series A (co-led Cloudforce, Jan 2026).",
+    "Workday Ventures": "Skills and learning tech that plugs into Workday HR data (Workday bought Sana for $1.1B in Nov 2025).",
+    "True Ventures": "AI tutoring and learning seeds (co-led Aristotle's $5M seed, 2026).",
+    "Wicklow Capital": "AI tutoring seeds (co-invested in Aristotle's $5M seed, 2026).",
+    "Felix Capital": "Consumer AI tutoring at seed (led Medly AI's seed).",
+    "Unilazer Ventures (Ronnie Screwvala)": "Upskilling and online higher education in India (Screwvala co-founded upGrad).",
+    "NewSchools Venture Fund": "$150K-$250K unrestricted grants for early-stage K-12 learning products.",
+    "WGU Labs": "Post-secondary learning and student success tools, with 300K+ WGU students to pilot on.",
+}
+PROOF = {
+    "Small": "a credible founder and, ideally, a lead already in",
+    "Medium": "a live product with early users, pilots or first revenue",
+    "Big": "real revenue or hard learner/job-outcome data",
+}
+INSTRUMENT = {
+    "Small": "a small cheque into a pre-seed round someone else leads",
+    "Medium": "leading or anchoring a pre-seed/seed round",
+    "Big": "leading a seed or Series A round",
+}
+ALL_COUNTRIES = set().union(*REGIONS.values()) | {
+    "United Kingdom", "Germany", "France", "Spain", "Sweden", "Italy", "Switzerland", "Poland", "Denmark", "Finland",
+    "Austria", "Russian Federation", "Belgium", "Czech Republic", "Norway", "Ireland", "Estonia", "The Netherlands",
+    "Netherlands", "Portugal", "Hungary", "Greece", "Bulgaria", "Romania", "Luxembourg", "Europe", "Asia", "Africa"}
+
+
+def easy_yes(r, tier):
+    if r[0] in EASY:
+        return EASY[r[0]]
+    lo = tier.split("-")[0]
+    thesis = r[7].split(" Tags: ")[-1].split(" | ")[0]
+    tags = [t.strip() for t in thesis.split(",") if t.strip() and t.strip() not in ALL_COUNTRIES]
+    focus = ", ".join(tags[:3]) if len(thesis) > 80 or "," in thesis else thesis
+    if len(focus) > 90:
+        focus = focus[:87].rsplit(" ", 1)[0] + "..."
+    where = f" ({r[3]})" if r[3] else ""
+    text = f"{INSTRUMENT[lo][0].upper()}{INSTRUMENT[lo][1:]} in {focus or 'early-stage tech'}{where}. Needs {PROOF[lo]}."
+    if r[9] and not r[9].startswith("See "):
+        text += f" Already backed {r[9]}: pitch as the next one."
+    if "impact deals" in r[11] and "education" not in r[11]:
+        text += " Frame lifelong learning as economic mobility / impact."
+    return text
+
+
+OUT_COLUMNS = ["Name", "Investor type", "Fit score (1-5)", "Check size tier", "Easy yes (what they sign fastest)",
+               "Typical check (USD)", "Check size basis", "HQ city", "Country", "Region", "Stages", "Thesis fit",
+               "Learning/skills portfolio examples", "Website", "Recent signal", "Verification", "Source"]
+
+
+def out_row(r):
+    tier, basis = check_tier(r)
+    return [r[0], r[1], r[8], tier, easy_yes(r, tier), r[6], basis, r[2], r[3], r[4], r[5], r[7], r[9], r[10],
+            r[11], r[12], r[13]]
 
 
 def main():
@@ -373,31 +555,36 @@ def main():
         if sig:
             r = r[:11] + ((r[11] + "; " if r[11] else "") + "Shizune: " + sig,) + r[12:]
         merged.append(r)
-    rows = sorted(merged + extra, key=lambda r: (-r[8], r[1], r[0]))
+    taken = {base_key(r[0]) for r in merged + extra}
+    fo = familyoffice_rows(taken)
+    rows = sorted(merged + extra + fo, key=lambda r: (-r[8], r[1], r[0]))
+    out = [out_row(r) for r in rows]
 
     csv_path = os.path.join(HERE, "lifelong_learning_investors.csv")
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(COLUMNS)
-        w.writerows(rows)
+        w.writerow(OUT_COLUMNS)
+        w.writerows(out)
 
     wb = Workbook()
     ws = wb.active
     ws.title = "Investors"
-    header = COLUMNS + TRACKER
+    header = OUT_COLUMNS + TRACKER
     ws.append(header)
-    for r in rows:
-        ws.append(list(r) + [""] * len(TRACKER))
+    for r in out:
+        ws.append(r + [""] * len(TRACKER))
     ref = f"A1:{get_column_letter(len(header))}{len(rows) + 1}"
     table = Table(displayName="Investors", ref=ref)
     table.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
     ws.add_table(table)
     ws.freeze_panes = "B2"
-    widths = [34, 30, 20, 12, 14, 22, 18, 60, 10, 28, 40, 48, 30, 40] + [20] * len(TRACKER)
+    widths = [34, 28, 9, 13, 70, 18, 40, 18, 12, 14, 22, 60, 28, 34, 48, 30, 40] + [20] * len(TRACKER)
     for i, wdt in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = wdt
     tracker_fill = PatternFill("solid", fgColor="FFF4CC")
-    for c in range(len(COLUMNS) + 1, len(header) + 1):
+    for row in ws.iter_rows(min_row=2, min_col=5, max_col=5):
+        row[0].alignment = Alignment(wrap_text=True, vertical="top")
+    for c in range(len(OUT_COLUMNS) + 1, len(header) + 1):
         ws.cell(row=1, column=c).fill = tracker_fill
         ws.cell(row=1, column=c).font = Font(bold=True, color="000000")
 
@@ -411,6 +598,10 @@ def main():
     for reg in sorted({r[4] for r in rows}):
         sm.append([reg, sum(1 for r in rows if r[4] == reg)])
     sm.append([])
+    sm.append(["Check size tier", "Count"])
+    for t in ("Small", "Small-Medium", "Medium", "Medium-Big", "Big"):
+        sm.append([t, sum(1 for r in out if r[3] == t)])
+    sm.append([])
     sm.append(["Verification", "Count"])
     for v in (V, K, D, SHZ):
         sm.append([v, sum(1 for r in rows if r[12] == v)])
@@ -418,7 +609,7 @@ def main():
     sm.append(["Total investors", len(rows)])
     for row in sm.iter_rows():
         for c in row:
-            if c.value in ("Fit score", "Region", "Verification", "Total investors"):
+            if c.value in ("Fit score", "Region", "Check size tier", "Verification", "Total investors"):
                 c.font = Font(bold=True)
     sm.column_dimensions["A"].width = 40
 
@@ -433,8 +624,15 @@ def main():
         f"'{K}': long-standing public record; confirm the fund is still investing before outreach.",
         f"'{D}': from investor directories (familyofficelist.com, ellty.com, pitchkit.net, a Substack edtech map); "
         "directory write-ups can be auto-generated, so check before outreach.",
-        f"'{SHZ}': from shizune.co edtech/education lists (global, by country, and edtech angels by country). "
-        "Fit score comes from their education deal count (40+ = 4, 10+ = 3, else 2) plus 1 if 5+ deals in the last 12 months.",
+        f"'{SHZ}': from shizune.co edtech, education, recruiting, impact and social-impact lists (global, by country, "
+        "and angels by country). Fit score comes from their education deal count (40+ = 4, 10+ = 3, else 2) plus 1 if 5+ deals "
+        "in the last 12 months. Investors with only impact deals score 3 if very active in impact (40+ deals or 5+ in a year), else 2.",
+        "Family offices from familyofficelist.com's education, technology, venture-capital and impact lists: kept only offices that "
+        "invest directly; wealth managers that just mention venture as an asset class are left out.",
+        "Check size tier: Small = $5K-$100K, Medium = $100K-$1M, Big = $1M+ (see the 'Check sizes' sheet). Taken from a stated cheque "
+        "size where there is one; otherwise inferred from investor type and stage focus (the 'Check size basis' column says which).",
+        "Easy yes: hand-written for ~30 best-known targets; for the rest it is generated from their check tier, stage, focus, "
+        "country and past learning deals. It is a guide to the pitch that fits them, not a promise they will invest.",
         "Only organisation-level public information is included - no personal emails or phone numbers. "
         "Approach via the website pitch form, LinkedIn, or a warm intro from a portfolio founder.",
         "Yellow columns are a pitch tracker for your team to fill in.",
@@ -458,15 +656,37 @@ def main():
     for c in comp[1]:
         c.font = Font(bold=True)
 
+    cs = wb.create_sheet("Check sizes", 1)
+    cs.append(["Tier", "Amount", "Who writes it", "What it buys", "What they need to see", "How fast"])
+    for t in CHECK_TIERS:
+        cs.append(list(t))
+    cs.append([])
+    cs.append(["Small-Medium / Medium-Big", "Spans two tiers", "Investors whose cheques range across both (e.g. angel groups, family offices)", "", "", ""])
+    cs.append([])
+    cs.append(["How a typical pre-seed/seed round fills", "", "", "", "", ""])
+    cs.append(["Pre-seed ($250K-$1.5M)", "1 Medium lead + 5-20 Small cheques", "", "", "", ""])
+    cs.append(["Seed ($1.5M-$5M)", "1 Big lead + 1-3 Medium + Small angels for network", "", "", "", ""])
+    cs.append(["Series A ($5M-$20M)", "1 Big lead, existing investors follow on", "", "", "", ""])
+    for i, wdt in enumerate([26, 34, 48, 52, 56, 26], 1):
+        cs.column_dimensions[get_column_letter(i)].width = wdt
+    for row in cs.iter_rows():
+        for c in row:
+            c.alignment = Alignment(wrap_text=True, vertical="top")
+    for c in cs[1]:
+        c.font = Font(bold=True)
+
     # Top-100 contact routes: only emails the firms publish themselves.
     top_path = os.path.join(HERE, "top100_contacts.csv")
     if os.path.exists(top_path):
         top = list(csv.reader(open(top_path, encoding="utf-8")))
+        by_name = {r[0]: r for r in out}
         tp = wb.create_sheet("Top 100 contacts", 0)
-        for r in top:
-            tp.append(r)
+        for i, r in enumerate(top):
+            extra = ["Check size tier", "Easy yes (what they sign fastest)"] if i == 0 else \
+                [by_name.get(r[1], [""] * 5)[3], by_name.get(r[1], [""] * 5)[4]]
+            tp.append(r[:4] + extra + r[4:])
         tp.freeze_panes = "C2"
-        for i, wdt in enumerate([6, 34, 26, 8, 30, 40, 34, 44, 40, 44, 14, 30, 60], 1):
+        for i, wdt in enumerate([6, 34, 26, 8, 13, 60, 30, 40, 34, 44, 40, 44, 14, 30, 60], 1):
             tp.column_dimensions[get_column_letter(i)].width = wdt
         for c in tp[1]:
             c.font = Font(bold=True)
